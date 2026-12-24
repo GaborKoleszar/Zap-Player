@@ -14,6 +14,7 @@
 #include "floating_panel.h"
 #include "paths.h"
 #include "placeholder.h"
+#include "resume_popup.h"
 #include "single_instance.h"
 
 namespace win {
@@ -128,15 +129,18 @@ void AppWindow::start_player() {
 void AppWindow::open_file(const std::string& path_utf8) {
     if (!player_ || closing_) return;  // can be reached from a dialog or hand-over during shutdown
     remember_position();
-    double start = 0;
+    // Like VLC: always start from the beginning, and offer the remembered position once the
+    // picture is up (offer_resume).
+    if (resume_popup_) resume_popup_->hide();
+    resume_offer_.reset();
     if (!bench_) {
         if (!resume_) resume_.emplace(app_data_dir() / L"resume.ini");
-        start = resume_->get(vp::resume_key(path_utf8)).value_or(0);
+        resume_offer_ = resume_->get(vp::resume_key(path_utf8));
     }
     current_path_ = path_utf8;
     message_.clear();
     InvalidateRect(video_, nullptr, TRUE);
-    player_->load(path_utf8, start);
+    player_->load(path_utf8);
     update_title();
     on_user_activity();
 }
@@ -162,8 +166,35 @@ void AppWindow::show_message(std::wstring text) {
     InvalidateRect(video_, nullptr, TRUE);
 }
 
+void AppWindow::offer_resume() {
+    if (!resume_offer_ || !player_ || closing_) return;
+    if (!vp::should_offer_resume(*resume_offer_, player_->state().duration)) {
+        resume_offer_.reset();
+        return;
+    }
+    if (!resume_popup_) {
+        resume_popup_ = std::make_unique<ResumePopup>(*this);
+        if (!resume_popup_->create(instance_)) {
+            resume_popup_.reset();
+            resume_offer_.reset();
+            return;
+        }
+    }
+    resume_popup_->show(*resume_offer_);
+}
+
+void AppWindow::close_resume_offer(bool resume) {
+    if (!resume_offer_) return;
+    double seconds = *resume_offer_;
+    resume_offer_.reset();
+    if (resume_popup_) resume_popup_->hide();
+    if (resume && player_ && player_->state().has_file) player_->seek_absolute(seconds);
+    on_user_activity();
+}
+
 void AppWindow::remember_position() {
     if (bench_ || current_path_.empty() || !resume_ || !player_) return;
+    if (resume_offer_) return;  // not yet past the offer: keep the remembered position as it is
     const vp::PlayerState& s = player_->state();
     if (!s.has_file) return;
     std::string key = vp::resume_key(current_path_);
@@ -247,14 +278,19 @@ void AppWindow::on_player_wakeup() {
                     PostMessageW(hwnd_, WM_CLOSE, 0, 0);
                 }
                 if (!ui_ready_) PostMessageW(hwnd_, WM_APP_UI_READY, 0, 0);
+                if (resume_offer_) PostMessageW(hwnd_, WM_APP_RESUME_OFFER, 0, 0);  // after UI ready
                 break;
             case vp::PlayerEvent::LoadFailed:
+                resume_offer_.reset();
+                if (resume_popup_) resume_popup_->hide();
                 current_path_.clear();
                 update_title();
                 show_message(L"Can't play this file");
                 if (!ui_ready_) PostMessageW(hwnd_, WM_APP_UI_READY, 0, 0);
                 break;
             case vp::PlayerEvent::EndOfFile:
+                resume_offer_.reset();
+                if (resume_popup_) resume_popup_->hide();
                 if (!bench_ && resume_ && !current_path_.empty()) {
                     resume_->clear(vp::resume_key(current_path_));
                     resume_->save();
@@ -350,6 +386,8 @@ void AppWindow::update_overlay() {
     bool keep = s.paused || !s.has_file || s.at_end || menu_open_ ||
                 (panel_ && (panel_->mouse_over() || panel_->bar().dragging()));
     bool show = wanted && (!idle || keep);
+
+    if (resume_popup_) resume_popup_->reposition();  // follows the video area in every layout
 
     if (show && !panel_) {
         panel_ = std::make_unique<FloatingPanel>(*this);
@@ -623,6 +661,9 @@ LRESULT AppWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_APP_UI_READY:
             on_ui_ready();
             return 0;
+        case WM_APP_RESUME_OFFER:
+            offer_resume();
+            return 0;
         case WM_TIMER:
             if (wp == kIdleTimer) {
                 update_overlay();
@@ -684,6 +725,7 @@ LRESULT AppWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 theme_ = current_theme();
                 apply_title_bar_theme(hwnd_, theme_);
                 if (panel_) panel_->theme_changed();
+                if (resume_popup_) resume_popup_->theme_changed();
                 invalidate_controls();
                 InvalidateRect(video_, nullptr, FALSE);
                 if (strip_) InvalidateRect(strip_, nullptr, FALSE);
@@ -800,6 +842,7 @@ LRESULT AppWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             save_state();
             KillTimer(hwnd_, kIdleTimer);
             panel_.reset();
+            resume_popup_.reset();
             docked_bar_.reset();
             placeholder_.reset();
             if (player_) player_->set_wakeup(nullptr);

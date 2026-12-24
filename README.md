@@ -25,8 +25,8 @@ Everything else follows from keeping the video in focus:
   video.
 - **Stays out of the way.** The controls fade while the video plays, and a borderless mode
   leaves nothing but the picture.
-- **The basics, done:** subtitles, audio tracks, playback speed, fullscreen, and resuming
-  each video where you stopped.
+- **The basics, done:** subtitles, audio tracks, playback speed, fullscreen, and an offer to
+  resume each video where you stopped.
 
 What it deliberately leaves out: playlists, a media library, streaming from URLs, discs, and a
 settings screen.
@@ -46,7 +46,9 @@ pick Zap and "Always". Windows does not let an installer do this for you.
   Zap as the "Open with" app for a file type in Explorer (right-click a video >
   Open with > Choose another app > pick `Zap.exe`).
 - Opening another video while one is playing replaces it in the same window.
-- The player remembers where you stopped in each video and resumes there.
+- The player remembers where you stopped in each video. Reopening it starts from the
+  beginning and shows "Resume from 12:34" at the top of the video for a few seconds: click it
+  to jump back, click × or just ignore it to keep watching from the start.
 - A `.srt` / `.ass` file next to the video with the same name is loaded automatically.
 - Right-click the video for the menu.
 - Volume, control layout, borderless mode and the window's size and position are remembered

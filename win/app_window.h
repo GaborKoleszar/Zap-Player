@@ -17,9 +17,11 @@ namespace win {
 class ControlBar;
 class FloatingPanel;
 class Placeholder;
+class ResumePopup;
 
 inline constexpr UINT WM_APP_PLAYER_WAKEUP = WM_APP + 1;
 inline constexpr UINT WM_APP_UI_READY = WM_APP + 2;
+inline constexpr UINT WM_APP_RESUME_OFFER = WM_APP + 16;
 
 // The main window: owns the player, the video area and both control layouts.
 class AppWindow {
@@ -44,6 +46,8 @@ public:
     void open_file(const std::string& path_utf8);
     void open_file_dialog();
     void show_message(std::wstring text);
+    // The "Resume from" offer was clicked (`resume`), dismissed or timed out.
+    void close_resume_offer(bool resume);
 
     void toggle_fullscreen();
     bool is_fullscreen() const { return fullscreen_; }
@@ -83,6 +87,7 @@ private:
     RECT open_button_rect() const;
     bool on_key(WPARAM vk, bool repeat);
     LRESULT hit_test_borderless(LPARAM lp) const;
+    void offer_resume();
     void remember_position();
     void autosave_position();
     void save_state();
@@ -104,6 +109,10 @@ private:
     std::optional<vp::ResumeStore> resume_;
     std::string current_path_;   // UTF-8; empty when nothing is loaded
     std::wstring message_;       // shown in the video area when there is no picture
+    // Remembered position of the current file while it is being offered (playback starts at 0).
+    // While set, the stored position is left alone, so ignoring the offer does not lose it.
+    std::optional<double> resume_offer_;
+    std::unique_ptr<ResumePopup> resume_popup_;
 
     bool ui_ready_ = false;      // false until the first frame: keeps UI work off the startup path
     std::unique_ptr<ControlBar> docked_bar_;

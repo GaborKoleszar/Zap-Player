@@ -17,4 +17,6 @@ std::string format_time(double seconds) {
     return buf;
 }
 
+std::string resume_label(double seconds) { return "Resume from " + format_time(seconds); }
+
 }  // namespace vp

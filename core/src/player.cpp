@@ -308,6 +308,9 @@ bool Player::smooth_motion() const {
 void Player::set_wakeup(std::function<void()> wakeup) {
     std::lock_guard lock(impl_->wakeup_mutex);
     impl_->wakeup = std::move(wakeup);
+    // mpv signals once and then stays silent until poll() drains its events. Its first signal can
+    // come before a handler is set and would be lost for good, so start with a wakeup of our own.
+    if (impl_->wakeup) impl_->wakeup();
 }
 
 std::vector<PlayerEvent> Player::poll() {

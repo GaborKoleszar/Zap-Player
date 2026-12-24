@@ -178,6 +178,20 @@ TEST_CASE("player wakeup callback fires when events are pending") {
     CHECK(wakeups.load() > 0);
 }
 
+TEST_CASE("player wakes a handler that is set after mpv's first events have arrived") {
+    vp::Player p({});
+    // mpv signals once and then stays silent until poll() is called. Give its first events time
+    // to arrive while nobody listens; poll() is deliberately not called here.
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    std::atomic<int> wakeups{0};
+    p.set_wakeup([&] { ++wakeups; });
+    auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (wakeups.load() == 0 && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    CHECK(wakeups.load() > 0);
+    p.set_wakeup(nullptr);
+}
+
 TEST_CASE("player starts playing a newly opened file even if the previous one was paused") {
     REQUIRE_MEDIA();
     vp::Player p({});

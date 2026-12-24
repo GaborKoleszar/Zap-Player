@@ -20,6 +20,12 @@ Run `pwsh bench/make-sample.ps1` first; the files below are in `bench/media/`.
 
 ## Window
 - [ ] Borderless (B): no title bar; drag the video to move, drag edges to resize; survives a restart.
+- [ ] Smooth motion (I, menu > Smooth motion, or the GPU button left of Borderless): a 24/30 fps pan plays without judder on a 60 Hz+ screen; the GPU button is filled with the accent colour while on and outlined while off, in both the floating and docked controls, and follows the key and the menu tick; survives a restart; "Always start with defaults" turns it off.
+- [ ] Smooth motion with `VP_MOTION_LOG` set: the log says "ready" within a second of the first frame, and while playing it shows interpolated presents (about display rate minus video rate per second). Turning it on while playing logs "primed with a … snapshot", and turning it off and on again, playing or paused, never blanks the picture (at most a short freeze on the current frame).
+- [ ] Smooth motion with another window active and Zap still visible: the `VP_MOTION_LOG` present counts stay the same as with Zap active (first turn off any background frame rate limit in the graphics driver, see the README).
+- [ ] Smooth motion on, app started without a file: the open-file button shows in the video area; opening a file then switches to smooth motion; a file that fails to load shows "Can't play this file".
+- [ ] Smooth motion with subtitles: subtitle text stays sharp and still on moving footage (no ghosting); switching the subtitle track off and on works.
+- [ ] Smooth motion while paused: seeking and resizing the window redraw the paused frame at once; resuming plays smoothly again. Mouse clicks and double-clicks on the video still work.
 - [ ] Fullscreen: F, F11, double-click; Esc leaves; pointer hides with the controls.
 - [ ] Window size and position are restored on the next start; a maximised window reopens maximised.
 - [ ] Fullscreen moved to a monitor with different scaling (Win+Shift+Arrow) still covers it.
@@ -31,11 +37,12 @@ Run `pwsh bench/make-sample.ps1` first; the files below are in `bench/media/`.
 - [ ] Subtitles move up while the floating panel is visible and back down when it hides.
 - [ ] Speed: `[` `]`, numpad - / +, and the menu.
 - [ ] Volume: slider, wheel, Up/Down, M; level survives a restart.
-- [ ] `long.mp4`: close at about 0:30, reopen: resumes there. Let it play to the end, reopen: starts at 0:00.
+- [ ] `long.mp4`: close at about 0:30, reopen: playback starts at 0:00 and "Resume from 0:30" appears near the top of the video; clicking it jumps to 0:30. Let it play to the end, reopen: starts at 0:00 with no offer.
+- [ ] Resume offer: frosted, follows dark/light mode and the accent colour (play icon), sharp at 125 % / 150 %; sits at the top of the video in floating, docked, borderless and fullscreen layouts and follows the window when it moves, resizes or switches layout. Keyboard shortcuts keep working while it shows (it never takes focus). It fades out after about 9 s (stays while the pointer is on it) or on ×. Close the app while it is still showing, reopen: it is offered again at the same time; after it has gone, the new position is remembered as usual.
 - [ ] At the end the last frame stays; Space plays again from the start.
 - [ ] `audio-only.m4a` plays with a black window and working controls; `no-audio.mp4` plays silently.
 - [ ] `broken.mkv`: "Can't play this file" above the "Open file" button, no dialog; the button and opening a good file afterwards work.
-- [ ] `Árvíztűrő tükörfúrógép.mkv` opens, shows its name in the title, and resumes.
+- [ ] `Árvíztűrő tükörfúrógép.mkv` opens, shows its name in the title, and offers to resume.
 - [ ] Real files in H.264, HEVC, AV1 and VP9 play; with `VP_MPV_LOG` set, the log says "Using hardware decoding".
 
 ## Files

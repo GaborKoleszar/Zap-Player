@@ -1,4 +1,5 @@
 #include <doctest.h>
+#include <initializer_list>
 #include <vp/bar_layout.h>
 
 TEST_CASE("docked layout is one row, in order, inside bounds") {
@@ -46,6 +47,30 @@ TEST_CASE("narrow floating widths drop volume, then time, without overlap") {
     auto b = vp::compute_bar_layout(vp::BarStyle::Floating, 290, 72);
     CHECK(b.time.w == 0);
     CHECK(b.play.x + b.play.w <= b.subtitles.x);
+}
+TEST_CASE("smooth motion button sits between speed and borderless in both styles") {
+    for (auto style : {vp::BarStyle::Docked, vp::BarStyle::Floating}) {
+        auto l = vp::compute_bar_layout(style, 900, style == vp::BarStyle::Docked ? 48.0f : 72.0f);
+        CHECK(l.smooth.w == 32);
+        CHECK(l.speed.x + l.speed.w <= l.smooth.x);
+        CHECK(l.smooth.x + l.smooth.w <= l.borderless.x);
+        CHECK(l.smooth.y == l.play.y);
+        CHECK(vp::hit_test(l, l.smooth.x + 4, l.smooth.y + 4) == vp::BarElement::SmoothMotion);
+    }
+}
+TEST_CASE("narrow widths drop the smooth motion button before the time text") {
+    for (auto style : {vp::BarStyle::Docked, vp::BarStyle::Floating}) {
+        const float h = style == vp::BarStyle::Docked ? 48.0f : 72.0f;
+        auto wide = vp::compute_bar_layout(style, 600, h);
+        CHECK(wide.smooth.w > 0);
+        CHECK(wide.time.w > 0);
+        // Widths where the time fits only without the button (docked also needs room for seek).
+        auto narrow = vp::compute_bar_layout(style, style == vp::BarStyle::Docked ? 470.0f : 380.0f, h);
+        CHECK(narrow.smooth.w == 0);
+        CHECK(narrow.time.w > 0);
+        CHECK(narrow.speed.x + narrow.speed.w <= narrow.borderless.x);
+        CHECK(vp::hit_test(narrow, narrow.speed.x + narrow.speed.w + 2, narrow.speed.y + 4) != vp::BarElement::SmoothMotion);
+    }
 }
 TEST_CASE("hit testing and seek fraction") {
     auto l = vp::compute_bar_layout(vp::BarStyle::Docked, 900, 48);

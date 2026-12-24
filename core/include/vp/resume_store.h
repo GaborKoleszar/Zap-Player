@@ -13,6 +13,10 @@ std::string resume_key(const std::string& path_utf8);
 // True when the position is worth coming back to: past the first 5 s and not within the last 10 s.
 bool should_resume(double position, double duration);
 
+// True when a file opened with `saved` as its remembered position should offer to resume there.
+// `duration` is 0 (or less) while it is not known yet; the offer is then made on the position alone.
+bool should_offer_resume(double saved, double duration);
+
 class ResumeStore {
 public:
     static constexpr std::size_t kMaxEntries = 500;

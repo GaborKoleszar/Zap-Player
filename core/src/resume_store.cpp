@@ -27,6 +27,11 @@ bool should_resume(double position, double duration) {
     return std::isfinite(position) && std::isfinite(duration) && position >= 5 && duration - position >= 10;
 }
 
+bool should_offer_resume(double saved, double duration) {
+    if (std::isfinite(duration) && duration > 0) return should_resume(saved, duration);
+    return std::isfinite(saved) && saved >= 5;
+}
+
 ResumeStore::ResumeStore(std::filesystem::path file) : file_(std::move(file)) {
     std::ifstream in(file_, std::ios::binary);
     std::string line;

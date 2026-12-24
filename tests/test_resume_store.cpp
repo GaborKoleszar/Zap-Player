@@ -1,4 +1,5 @@
 #include <doctest.h>
+#include <cmath>
 #include <string>
 #include <string_view>
 #include <vp/resume_store.h>
@@ -11,6 +12,15 @@ TEST_CASE("should_resume") {
     CHECK(vp::should_resume(120, 600));
     CHECK_FALSE(vp::should_resume(595, 600));
     CHECK_FALSE(vp::should_resume(120, 0));  // unknown duration
+}
+TEST_CASE("should_offer_resume") {
+    CHECK(vp::should_offer_resume(120, 600));
+    CHECK_FALSE(vp::should_offer_resume(3, 600));    // too close to the start
+    CHECK_FALSE(vp::should_offer_resume(595, 600));  // too close to the end
+    CHECK(vp::should_offer_resume(120, 0));          // duration not known yet: offer anyway
+    CHECK_FALSE(vp::should_offer_resume(2, 0));
+    CHECK_FALSE(vp::should_offer_resume(std::nan(""), 0));
+    CHECK_FALSE(vp::should_offer_resume(-10, 600));
 }
 TEST_CASE("resume_key is stable across spelling of the same path") {
     CHECK(vp::resume_key("C:/Videos/Sub/../A.MKV") == vp::resume_key("c:\\videos\\a.mkv"));

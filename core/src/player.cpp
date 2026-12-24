@@ -50,7 +50,26 @@ struct Player::Impl {
     std::mutex wakeup_mutex;
     std::function<void()> wakeup;
 
+    bool smooth = false;         // blending requested (set_smooth_motion)
+    bool motion_output = false;  // frames go to the app's render context
+
     void set(const char* name, const char* value) { mpv_set_option_string(mpv, name, value); }
+
+    // Valid before and after mpv_initialize: all three can change during playback.
+    void apply_smooth_motion(bool requested) {
+        smooth = requested;
+        // The app's motion engine paces frames itself from their target times, so mpv plays them
+        // on the audio clock without blending.
+        bool on = requested && !motion_output;
+        // display-resample locks the video to the display clock (nudging audio speed by a
+        // fraction of a percent to keep them together); interpolation then renders one frame per
+        // vsync from the source frames around it. tscale=linear weights the two neighbours by
+        // their distance in time: the closest mpv gets to an in-between frame without motion
+        // estimation.
+        mpv_set_property_string(mpv, "video-sync", on ? "display-resample" : "audio");
+        mpv_set_property_string(mpv, "interpolation", on ? "yes" : "no");
+        mpv_set_property_string(mpv, "tscale", "linear");
+    }
 
     void command(std::initializer_list<const char*> args) {
         std::vector<const char*> argv(args);
@@ -128,6 +147,7 @@ Player::Player(const PlayerOptions& options) : impl_(std::make_unique<Impl>()) {
         d.set("vo", "null");
         d.set("ao", "null");
     }
+    d.apply_smooth_motion(options.smooth_motion);
     double volume = options.volume;
     mpv_set_option(d.mpv, "volume", MPV_FORMAT_DOUBLE, &volume);
     d.state.volume = options.volume;
@@ -253,6 +273,36 @@ std::string Player::hwdec_current() const {
     std::string out = value ? value : "no";
     mpv_free(value);
     return out;
+}
+
+void Player::set_smooth_motion(bool on) { impl_->apply_smooth_motion(on); }
+
+void Player::set_motion_output(bool on) {
+    Impl& d = *impl_;
+    if (d.motion_output == on) return;
+    d.motion_output = on;
+    // An empty vo restores the default output, which draws into the window given as wid.
+    mpv_set_property_string(d.mpv, "vo", on ? "libmpv" : "");
+    d.apply_smooth_motion(d.smooth);
+}
+
+bool Player::motion_output() const { return impl_->motion_output; }
+
+bool Player::video_output_ready() const {
+    int configured = 0;
+    mpv_get_property(impl_->mpv, "vo-configured", MPV_FORMAT_FLAG, &configured);
+    return configured != 0;
+}
+
+void* Player::native_handle() const { return impl_->mpv; }
+
+bool Player::smooth_motion() const {
+    int interpolation = 0;
+    mpv_get_property(impl_->mpv, "interpolation", MPV_FORMAT_FLAG, &interpolation);
+    char* sync = mpv_get_property_string(impl_->mpv, "video-sync");
+    bool resample = sync && std::strncmp(sync, "display-", 8) == 0;
+    mpv_free(sync);
+    return interpolation != 0 && resample;
 }
 
 void Player::set_wakeup(std::function<void()> wakeup) {

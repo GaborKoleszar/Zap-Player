@@ -43,6 +43,7 @@ ControlBar::~ControlBar() {
     discard();
     release(text_format_);
     release(icon_format_);
+    release(badge_format_);
 }
 
 void ControlBar::discard() {
@@ -76,7 +77,17 @@ bool ControlBar::ensure_resources() {
             icon_format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
     }
-    return target_ && brush_ && text_format_ && icon_format_;
+    if (!badge_format_) {
+        dwrite_factory()->CreateTextFormat(L"Segoe UI Variable Text", nullptr, DWRITE_FONT_WEIGHT_BOLD,
+                                           DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 9.0f, L"",
+                                           &badge_format_);
+        if (badge_format_) {
+            badge_format_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            badge_format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            badge_format_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+    }
+    return target_ && brush_ && text_format_ && icon_format_ && badge_format_;
 }
 
 vp::BarLayout ControlBar::layout() const {
@@ -120,6 +131,33 @@ void ControlBar::draw_slider(float x0, float x1, float cy, double fraction, bool
     target_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x0, cy - 2, xf, cy + 2), 2, 2), brush_);
     float radius = active ? 7.0f : 5.0f;
     target_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(xf, cy), radius, radius), brush_);
+}
+
+void ControlBar::draw_gpu_toggle(const vp::RectF& r, bool on) {
+    if (r.w <= 0) return;
+    const Theme& t = app_.theme();
+    if (hover_ == vp::BarElement::SmoothMotion || pressed_ == vp::BarElement::SmoothMotion) {
+        brush_->SetColor(t.hover_fill);
+        target_->FillRoundedRectangle(D2D1::RoundedRect(rect(r), 4, 4), brush_);
+    }
+    // A chip outline with three pins top and bottom, "GPU" inside.
+    const float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    const D2D1_RECT_F chip = D2D1::RectF(cx - 11, cy - 7, cx + 11, cy + 7);
+    const D2D1_COLOR_F ink = on ? t.accent : t.text_dim;
+    brush_->SetColor(ink);
+    for (float px : {cx - 6.0f, cx, cx + 6.0f}) {
+        target_->DrawLine(D2D1::Point2F(px, chip.top - 3), D2D1::Point2F(px, chip.top), brush_, 1.25f);
+        target_->DrawLine(D2D1::Point2F(px, chip.bottom), D2D1::Point2F(px, chip.bottom + 3), brush_, 1.25f);
+    }
+    if (on) {
+        target_->FillRoundedRectangle(D2D1::RoundedRect(chip, 2.5f, 2.5f), brush_);
+        // Dark text on a light accent, white on a dark one, so it reads on any accent colour.
+        const float luma = 0.299f * t.accent.r + 0.587f * t.accent.g + 0.114f * t.accent.b;
+        brush_->SetColor(luma > 0.6f ? D2D1::ColorF(0, 0, 0, 0.9f) : D2D1::ColorF(1, 1, 1, 1));
+    } else {
+        target_->DrawRoundedRectangle(D2D1::RoundedRect(chip, 2.5f, 2.5f), brush_, 1.25f);
+    }
+    target_->DrawText(L"GPU", 3, badge_format_, chip, brush_);
 }
 
 void ControlBar::paint() {
@@ -169,6 +207,7 @@ void ControlBar::paint() {
     draw_glyph(l.subtitles, kGlyphSubtitles, vp::BarElement::Subtitles);
     draw_glyph(l.audio, kGlyphAudio, vp::BarElement::Audio);
     draw_button_text(l.speed, speed_label(s.speed).c_str(), vp::BarElement::Speed);
+    draw_gpu_toggle(l.smooth, app_.smooth_motion());
     draw_glyph(l.borderless, app_.is_borderless() ? kGlyphBordered : kGlyphBorderless, vp::BarElement::Borderless);
     draw_glyph(l.fullscreen, app_.is_fullscreen() ? kGlyphExitFullscreen : kGlyphFullscreen,
                vp::BarElement::Fullscreen);
@@ -207,6 +246,7 @@ void ControlBar::activate(vp::BarElement element) {
         case vp::BarElement::Subtitles: show_menu(app_, MenuKind::Subtitles, menu_point(l.subtitles), true); break;
         case vp::BarElement::Audio: show_menu(app_, MenuKind::Audio, menu_point(l.audio), true); break;
         case vp::BarElement::Speed: show_menu(app_, MenuKind::Speed, menu_point(l.speed), true); break;
+        case vp::BarElement::SmoothMotion: app_.set_smooth_motion(!app_.smooth_motion()); break;
         case vp::BarElement::Borderless: app_.set_borderless(!app_.is_borderless()); break;
         case vp::BarElement::Fullscreen: app_.toggle_fullscreen(); break;
         default: break;

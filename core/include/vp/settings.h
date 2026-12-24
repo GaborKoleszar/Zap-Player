@@ -17,6 +17,8 @@ struct Settings {
     int volume = 100;
     bool borderless = false;
     bool maximized = false;
+    // Display-synced frame interpolation (see Player::set_smooth_motion).
+    bool smooth_motion = false;
     std::optional<Rect> window;
 };
 

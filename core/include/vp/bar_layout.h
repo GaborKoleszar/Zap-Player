@@ -2,7 +2,9 @@
 
 namespace vp {
 
-enum class BarElement { None, PlayPause, Time, Seek, Volume, Subtitles, Audio, Speed, Borderless, Fullscreen };
+enum class BarElement {
+    None, PlayPause, Time, Seek, Volume, Subtitles, Audio, Speed, SmoothMotion, Borderless, Fullscreen
+};
 
 struct RectF {
     float x = 0, y = 0, w = 0, h = 0;
@@ -16,7 +18,7 @@ inline constexpr float kDockedBarHeight = 48;
 inline constexpr float kFloatingBarHeight = 72;
 
 struct BarLayout {
-    RectF play, time, seek, volume, subtitles, audio, speed, borderless, fullscreen;
+    RectF play, time, seek, volume, subtitles, audio, speed, smooth, borderless, fullscreen;
 };
 
 // All values are device-independent pixels. When the bar is too narrow the volume slider is

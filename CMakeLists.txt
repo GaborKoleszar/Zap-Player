@@ -25,5 +25,6 @@ endfunction()
 
 enable_testing()
 add_subdirectory(core)
+add_subdirectory(motion)
 add_subdirectory(tests)
 add_subdirectory(win)

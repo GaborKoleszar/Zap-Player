@@ -276,3 +276,42 @@ TEST_CASE("player fast seek lands near the target and exact seek lands on it") {
     p.seek_absolute(30, vp::SeekMode::Exact);
     CHECK(wait_state(p, [&] { return p.state().position > 29.9 && p.state().position < 30.1; }));
 }
+
+TEST_CASE("player smooth motion: off by default, set at start, toggled while playing") {
+    {
+        vp::Player p({});
+        CHECK_FALSE(p.smooth_motion());
+    }
+    vp::PlayerOptions options;
+    options.smooth_motion = true;
+    vp::Player p(options);
+    CHECK(p.smooth_motion());
+    p.set_smooth_motion(false);
+    CHECK_FALSE(p.smooth_motion());
+    if (media_available()) {
+        p.load(media("sample.mkv"));
+        REQUIRE(wait_for(p, vp::PlayerEvent::FirstFrame));
+        p.set_smooth_motion(true);
+        CHECK(p.smooth_motion());
+        CHECK(wait_state(p, [&] { return p.state().position > 0.3; }));  // still plays with it on
+    }
+}
+
+TEST_CASE("player motion output: mpv's blending is off while the app interpolates, and comes back") {
+    vp::PlayerOptions options;
+    options.smooth_motion = true;
+    vp::Player p(options);
+    CHECK(p.native_handle() != nullptr);
+    CHECK_FALSE(p.motion_output());
+    p.set_motion_output(true);
+    CHECK(p.motion_output());
+    CHECK_FALSE(p.smooth_motion());  // no display-resample, no blending
+    p.set_smooth_motion(true);       // still remembered, but not applied
+    CHECK_FALSE(p.smooth_motion());
+    p.set_motion_output(false);
+    CHECK(p.smooth_motion());        // blending is back
+    p.set_smooth_motion(false);
+    p.set_motion_output(true);
+    p.set_motion_output(false);
+    CHECK_FALSE(p.smooth_motion());  // turning motion output off does not turn blending on
+}

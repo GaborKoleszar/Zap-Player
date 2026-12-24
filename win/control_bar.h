@@ -34,6 +34,8 @@ private:
     void draw_glyph(const vp::RectF& r, wchar_t glyph, vp::BarElement element);
     void draw_button_text(const vp::RectF& r, const wchar_t* text, vp::BarElement element);
     void draw_slider(float x0, float x1, float cy, double fraction, bool active);
+    // The smooth motion toggle: a small "GPU" chip, filled with the accent colour when on.
+    void draw_gpu_toggle(const vp::RectF& r, bool on);
     void activate(vp::BarElement element);
     void apply_drag(float x);
     float volume_slider_start(const vp::BarLayout& l) const { return l.volume.x + 26; }
@@ -47,6 +49,7 @@ private:
     ID2D1SolidColorBrush* brush_ = nullptr;
     IDWriteTextFormat* text_format_ = nullptr;
     IDWriteTextFormat* icon_format_ = nullptr;
+    IDWriteTextFormat* badge_format_ = nullptr;
 
     vp::BarElement hover_ = vp::BarElement::None;
     vp::BarElement pressed_ = vp::BarElement::None;

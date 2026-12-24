@@ -19,6 +19,7 @@ enum : UINT {
     kIdLayoutDocked,
     kIdStartupRemember,
     kIdStartupDefaults,
+    kIdSmoothMotion,
     kIdSubtitleOff = 100,
     kIdSubtitleBase = 101,   // + position in the subtitle list
     kIdAudioBase = 1000,     // + position in the audio list
@@ -111,6 +112,8 @@ void show_menu(AppWindow& app, MenuKind kind, POINT screen_pt, bool above) {
             AppendMenuW(menu, file_flags | MF_POPUP, reinterpret_cast<UINT_PTR>(subs), L"Subtitles");
             AppendMenuW(menu, file_flags | MF_POPUP, reinterpret_cast<UINT_PTR>(audio), L"Audio track");
             AppendMenuW(menu, MF_STRING | MF_POPUP, reinterpret_cast<UINT_PTR>(speed), L"Speed");
+            AppendMenuW(menu, MF_STRING | (app.smooth_motion() ? MF_CHECKED : 0), kIdSmoothMotion,
+                        L"Smooth motion\tI");
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(menu, MF_STRING | MF_POPUP, reinterpret_cast<UINT_PTR>(controls), L"Controls\tL");
             AppendMenuW(menu, MF_STRING | (app.is_borderless() ? MF_CHECKED : 0), kIdBorderless, L"Borderless\tB");
@@ -142,6 +145,7 @@ void show_menu(AppWindow& app, MenuKind kind, POINT screen_pt, bool above) {
             case kIdOpen: app.open_file_dialog(); break;
             case kIdPlayPause: app.player().toggle_pause(); break;
             case kIdBorderless: app.set_borderless(!app.is_borderless()); break;
+            case kIdSmoothMotion: app.set_smooth_motion(!app.smooth_motion()); break;
             case kIdFullscreen: app.toggle_fullscreen(); break;
             case kIdLayoutFloating: app.set_layout(vp::ControlLayout::Floating); break;
             case kIdLayoutDocked: app.set_layout(vp::ControlLayout::Docked); break;

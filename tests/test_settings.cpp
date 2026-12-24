@@ -86,3 +86,20 @@ TEST_CASE("startup settings: remembered as saved, or reset to defaults") {
     CHECK_FALSE(fresh.maximized);
     CHECK_FALSE(fresh.window.has_value());
 }
+TEST_CASE("settings: smooth motion is off by default and round trips") {
+    auto f = temp_dir() / "sm.ini";
+    CHECK_FALSE(vp::load_settings(temp_dir() / "nope.ini").smooth_motion);
+    vp::Settings s;
+    s.smooth_motion = true;
+    REQUIRE(vp::save_settings(f, s));
+    CHECK(vp::load_settings(f).smooth_motion);
+    write_file(f, "smooth_motion=banana\n"sv);
+    CHECK_FALSE(vp::load_settings(f).smooth_motion);
+}
+TEST_CASE("startup settings: defaults mode turns smooth motion off") {
+    vp::Settings saved;
+    saved.smooth_motion = true;
+    CHECK(vp::startup_settings(saved).smooth_motion);
+    saved.startup = vp::StartupMode::Defaults;
+    CHECK_FALSE(vp::startup_settings(saved).smooth_motion);
+}

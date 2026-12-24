@@ -25,8 +25,8 @@ Everything else follows from keeping the video in focus:
   video.
 - **Stays out of the way.** The controls fade while the video plays, and a borderless mode
   leaves nothing but the picture.
-- **The basics, done:** subtitles, audio tracks, playback speed, fullscreen, and resuming
-  each video where you stopped.
+- **The basics, done:** subtitles, audio tracks, playback speed, fullscreen, and an offer to
+  resume each video where you stopped.
 
 What it deliberately leaves out: playlists, a media library, streaming from URLs, discs, and a
 settings screen.
@@ -46,7 +46,9 @@ pick Zap and "Always". Windows does not let an installer do this for you.
   Zap as the "Open with" app for a file type in Explorer (right-click a video >
   Open with > Choose another app > pick `Zap.exe`).
 - Opening another video while one is playing replaces it in the same window.
-- The player remembers where you stopped in each video and resumes there.
+- The player remembers where you stopped in each video. Reopening it starts from the
+  beginning and shows "Resume from 12:34" at the top of the video for a few seconds: click it
+  to jump back, click × or just ignore it to keep watching from the start.
 - A `.srt` / `.ass` file next to the video with the same name is loaded automatically.
 - Right-click the video for the menu.
 - Volume, control layout, borderless mode and the window's size and position are remembered
@@ -61,6 +63,7 @@ pick Zap and "Always". Windows does not let an installer do this for you.
 | M | Mute |
 | F, F11, double-click | Fullscreen (Esc leaves it) |
 | B | Borderless window |
+| I, or the GPU button in the controls | Smooth motion on / off (the button is filled while it is on) |
 | L | Switch controls between floating and docked |
 | S / A | Next subtitle / audio track |
 | `[` / `]`, numpad - / + | Slower / faster |
@@ -128,6 +131,22 @@ player pays and which this app cannot shorten.
 
 To see what mpv is doing, set the environment variable `VP_MPV_LOG` to a file path before starting
 the player; mpv writes its verbose log there.
+
+## Smooth motion
+
+With smooth motion on (I), Zap builds in-between frames with motion-compensated interpolation on
+the GPU (`motion/`: Direct3D 11 compute shaders, compiled by `fxc` at build time). mpv renders each
+frame into the engine through its render API; subtitles are rendered a second time without, so they
+are copied into the in-between frames rather than moved. The engine starts after the first frame is
+on screen, so start-up is the same with it on or off; until it is ready, or if Direct3D setup fails,
+mpv's own frame blending is used. `VP_MOTION_LOG` set to a file path logs the engine's setup time
+and, every few seconds, how many frames it received and presented. The design and measurements are
+in `docs/frame-interpolation-cpu-vs-gpu.md`.
+
+If motion is smooth only while Zap is the active window, look for a frame rate limit in the graphics
+driver. NVIDIA's "Background Application Max Frame Rate" (NVIDIA Control Panel > Manage 3D settings)
+holds every app that is not in front to that rate, inside the driver, where Zap cannot avoid it. Turn
+it off for `Zap.exe` under Program Settings to keep the limit for everything else.
 
 ## Layout
 

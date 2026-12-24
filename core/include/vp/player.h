@@ -68,7 +68,8 @@ public:
     const PlayerState& state() const;  // updated by poll()
     std::string hwdec_current() const;  // e.g. "d3d11va", or "no"
 
-    // Called from an mpv thread whenever poll() has work to do.
+    // Called from an mpv thread whenever poll() has work to do, and once from inside set_wakeup()
+    // for events that arrived earlier. The handler must not call back into the player.
     void set_wakeup(std::function<void()> wakeup);
     // Drains pending mpv events, updates state() and tracks(), and reports what happened.
     std::vector<PlayerEvent> poll();

@@ -55,6 +55,9 @@ Settings load_settings(const std::filesystem::path& file) {
         } else if (key == "maximized") {
             if (value == "1") s.maximized = true;
             else if (value == "0") s.maximized = false;
+        } else if (key == "smooth_motion") {
+            if (value == "1") s.smooth_motion = true;
+            else if (value == "0") s.smooth_motion = false;
         } else if (key == "window") {
             if (auto r = to_rect(value)) s.window = r;
         }
@@ -82,6 +85,7 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
         out << "volume=" << s.volume << '\n';
         out << "borderless=" << (s.borderless ? 1 : 0) << '\n';
         out << "maximized=" << (s.maximized ? 1 : 0) << '\n';
+        out << "smooth_motion=" << (s.smooth_motion ? 1 : 0) << '\n';
         if (s.window)
             out << "window=" << s.window->x << ',' << s.window->y << ',' << s.window->w << ',' << s.window->h << '\n';
         if (!out.flush()) return false;

@@ -63,6 +63,7 @@ pick Zap and "Always". Windows does not let an installer do this for you.
 | M | Mute |
 | F, F11, double-click | Fullscreen (Esc leaves it) |
 | B | Borderless window |
+| I, or the GPU button in the controls | Smooth motion on / off (the button is filled while it is on) |
 | L | Switch controls between floating and docked |
 | S / A | Next subtitle / audio track |
 | `[` / `]`, numpad - / + | Slower / faster |
@@ -130,6 +131,22 @@ player pays and which this app cannot shorten.
 
 To see what mpv is doing, set the environment variable `VP_MPV_LOG` to a file path before starting
 the player; mpv writes its verbose log there.
+
+## Smooth motion
+
+With smooth motion on (I), Zap builds in-between frames with motion-compensated interpolation on
+the GPU (`motion/`: Direct3D 11 compute shaders, compiled by `fxc` at build time). mpv renders each
+frame into the engine through its render API; subtitles are rendered a second time without, so they
+are copied into the in-between frames rather than moved. The engine starts after the first frame is
+on screen, so start-up is the same with it on or off; until it is ready, or if Direct3D setup fails,
+mpv's own frame blending is used. `VP_MOTION_LOG` set to a file path logs the engine's setup time
+and, every few seconds, how many frames it received and presented. The design and measurements are
+in `docs/frame-interpolation-cpu-vs-gpu.md`.
+
+If motion is smooth only while Zap is the active window, look for a frame rate limit in the graphics
+driver. NVIDIA's "Background Application Max Frame Rate" (NVIDIA Control Panel > Manage 3D settings)
+holds every app that is not in front to that rate, inside the driver, where Zap cannot avoid it. Turn
+it off for `Zap.exe` under Program Settings to keep the limit for everything else.
 
 ## Layout
 

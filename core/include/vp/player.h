@@ -40,6 +40,7 @@ struct PlayerOptions {
     int volume = 100;
     std::string log_file;   // UTF-8 path for mpv's verbose log; empty = no log (diagnostics only)
     std::string cache_dir;  // UTF-8 folder for compiled-shader caches; empty = no caching
+    bool smooth_motion = false;  // see Player::set_smooth_motion
 };
 
 // Thin wrapper around libmpv. All methods must be called on the thread that owns the player.
@@ -67,6 +68,25 @@ public:
     double subtitle_position() const;  // mpv's sub-pos: 100 = normal, smaller = higher
     const PlayerState& state() const;  // updated by poll()
     std::string hwdec_current() const;  // e.g. "d3d11va", or "no"
+
+    // Smooth motion: mpv retimes the video to the display's refresh rate and builds each
+    // displayed frame by blending the two source frames around it, weighted by where the
+    // refresh falls between them. This removes judder (e.g. 24 fps on a 60 Hz screen) but does
+    // not estimate motion, so fast movement softens rather than gaining real in-between detail.
+    void set_smooth_motion(bool on);
+    bool smooth_motion() const;  // what mpv is currently set to
+
+    // Motion-compensated smooth motion: mpv stops drawing into the window and hands each
+    // decoded frame to a render context the app created on native_handle() (vo=libmpv), which
+    // builds the in-between frames itself. mpv's own blending is switched off while this is on,
+    // and the window path with set_smooth_motion's blending comes back when it is turned off.
+    // Turn it on only once that render context exists; turn it off before freeing it.
+    void set_motion_output(bool on);
+    bool motion_output() const;
+    // Whether mpv's video output is set up (vo-configured): after set_motion_output(false), its
+    // window is back and about to draw.
+    bool video_output_ready() const;
+    void* native_handle() const;  // the mpv_handle*, for creating a render context
 
     // Called from an mpv thread whenever poll() has work to do.
     void set_wakeup(std::function<void()> wakeup);

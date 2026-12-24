@@ -12,6 +12,7 @@
 #include "context_menu.h"
 #include "control_bar.h"
 #include "floating_panel.h"
+#include "motion_presenter.h"
 #include "paths.h"
 #include "placeholder.h"
 #include "resume_popup.h"
@@ -23,6 +24,11 @@ namespace {
 constexpr wchar_t kVideoClass[] = L"ZapVideo";
 constexpr wchar_t kStripClass[] = L"ZapStrip";
 constexpr UINT_PTR kIdleTimer = 1;
+constexpr UINT_PTR kMotionHandoverTimer = 2;
+// After mpv's window is back and configured, how long it is given to draw before the presenter's
+// window over it goes; and how long the handover may take at most.
+constexpr ULONGLONG kHandoverSettleMs = 120;
+constexpr ULONGLONG kHandoverTimeoutMs = 1500;
 constexpr ULONGLONG kIdleHideMs = 2000;
 constexpr ULONGLONG kAutosaveMs = 5000;
 constexpr DWORD kWindowedStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
@@ -111,6 +117,7 @@ void AppWindow::start_player() {
     vp::PlayerOptions options;
     options.wid = static_cast<int64_t>(reinterpret_cast<intptr_t>(video_));
     options.volume = settings_.volume;
+    options.smooth_motion = settings_.smooth_motion && !bench_;  // the benchmark measures the default path
     // Forward slashes: mpv only creates missing parent folders along "/" separators.
     options.cache_dir = narrow(cache_dir().generic_wstring());
     wchar_t log[MAX_PATH];
@@ -272,6 +279,8 @@ void AppWindow::on_player_wakeup() {
             case vp::PlayerEvent::FirstFrame:
                 bench_trace("playback started");
                 disable_video_children();
+                video_shown_ = true;
+                activate_motion();
                 if (bench_ && !bench_reported_) {
                     bench_reported_ = true;
                     bench_report_first_frame();
@@ -281,6 +290,8 @@ void AppWindow::on_player_wakeup() {
                 if (resume_offer_) PostMessageW(hwnd_, WM_APP_RESUME_OFFER, 0, 0);  // after UI ready
                 break;
             case vp::PlayerEvent::LoadFailed:
+                video_shown_ = false;
+                deactivate_motion();
                 resume_offer_.reset();
                 if (resume_popup_) resume_popup_->hide();
                 current_path_.clear();
@@ -303,6 +314,7 @@ void AppWindow::on_player_wakeup() {
         }
     }
     if (changed) {
+        if (motion_) motion_->set_subtitles(subtitle_selected());
         invalidate_controls();
         update_overlay();
     }
@@ -316,6 +328,7 @@ void AppWindow::on_ui_ready() {
     if (strip_) InvalidateRect(strip_, nullptr, FALSE);
     InvalidateRect(video_, nullptr, FALSE);
     update_overlay();
+    start_motion();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -335,6 +348,7 @@ void AppWindow::layout_children() {
     GetClientRect(hwnd_, &rc);
     int strip_h = (strip_ && strip_visible()) ? scale(static_cast<int>(vp::kDockedBarHeight)) : 0;
     MoveWindow(video_, 0, 0, rc.right, std::max<int>(rc.bottom - strip_h, 0), TRUE);
+    if (motion_) motion_->layout();
     if (strip_) {
         if (strip_h > 0) {
             MoveWindow(strip_, 0, rc.bottom - strip_h, rc.right, strip_h, TRUE);
@@ -479,6 +493,135 @@ LRESULT AppWindow::hit_test_borderless(LPARAM lp) const {
 
 void AppWindow::set_speed(double speed) { player_->set_speed(speed); }
 
+void AppWindow::set_smooth_motion(bool on) {
+    settings_.smooth_motion = on;
+    player_->set_smooth_motion(on);  // blending at once; the motion engine takes over when ready
+    if (!on) {
+        stop_motion();
+    } else if (motion_ && motion_stage_ == MotionStage::Leaving) {
+        // Turned on again before the handover finished: the presenter is still on top.
+        KillTimer(hwnd_, kMotionHandoverTimer);
+        motion_->show();
+        player_->set_motion_output(true);
+        motion_stage_ = MotionStage::Active;
+    } else {
+        start_motion();
+    }
+    invalidate_controls();  // the GPU toggle in the control bar shows the new state
+}
+
+void AppWindow::start_motion() {
+    // Never on the startup path: the first frame comes through mpv's own window as always, and
+    // the switch happens once the UI is up (the benchmark keeps smooth motion off entirely).
+    if (motion_ || !player_ || !ui_ready_ || closing_ || bench_ || !settings_.smooth_motion) return;
+    motion_ = std::make_unique<MotionPresenter>(instance_, video_, player_->native_handle(), hwnd_);
+    motion_stage_ = MotionStage::Starting;
+    motion_->set_subtitles(subtitle_selected());
+}
+
+void AppWindow::stop_motion() {
+    if (!motion_ || motion_stage_ == MotionStage::Leaving) return;
+    if (motion_stage_ != MotionStage::Active || !video_shown_ || closing_) {
+        end_motion();
+        return;
+    }
+    // mpv takes a moment to create its window again and draw into it. Until it has, the
+    // presenter's window stays on top with the last frame, so the picture never goes black.
+    player_->set_motion_output(false);
+    motion_stage_ = MotionStage::Leaving;
+    handover_started_ = GetTickCount64();
+    handover_done_at_ = 0;
+    SetTimer(hwnd_, kMotionHandoverTimer, 15, nullptr);
+}
+
+void AppWindow::end_motion() {
+    KillTimer(hwnd_, kMotionHandoverTimer);
+    if (!motion_) return;
+    // mpv draws into its window again before the render context it was using goes away.
+    if (player_ && player_->motion_output()) player_->set_motion_output(false);
+    motion_.reset();
+    motion_stage_ = MotionStage::Starting;
+    // mpv creates its window again shortly; the idle timer disables it once it is there.
+    disable_children_ticks_ = 8;
+}
+
+void AppWindow::on_motion_handover_tick() {
+    if (!motion_ || motion_stage_ != MotionStage::Leaving) {
+        KillTimer(hwnd_, kMotionHandoverTimer);
+        return;
+    }
+    ULONGLONG now = GetTickCount64();
+    HWND own = motion_->hwnd();
+    HWND mpv_window = nullptr;
+    for (HWND child = GetWindow(video_, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+        if (child != own && IsWindowVisible(child)) mpv_window = child;
+    if (mpv_window) {
+        // mpv's new window is created on top of its siblings: stay above it until it has drawn.
+        if (GetWindow(video_, GW_CHILD) != own) motion_->show();
+        if (!handover_done_at_ && player_->video_output_ready()) handover_done_at_ = now + kHandoverSettleMs;
+    }
+    if ((handover_done_at_ && now >= handover_done_at_) || now - handover_started_ > kHandoverTimeoutMs) end_motion();
+}
+
+void AppWindow::activate_motion() {
+    if (!motion_ || motion_stage_ != MotionStage::Ready || !video_shown_ || closing_) return;
+    motion_->prime();
+    motion_stage_ = MotionStage::Priming;
+}
+
+void AppWindow::deactivate_motion() {
+    if (!motion_) return;
+    switch (motion_stage_) {
+        case MotionStage::Active:
+            player_->set_motion_output(false);
+            [[fallthrough]];
+        case MotionStage::Priming:
+            // Nothing to show: hidden, so the placeholder and its message are visible.
+            motion_->hide();
+            motion_stage_ = MotionStage::Ready;
+            break;
+        case MotionStage::Leaving:
+            end_motion();
+            break;
+        default:
+            break;
+    }
+}
+
+void AppWindow::on_motion_status(WPARAM status, LPARAM id) {
+    if (!motion_ || motion_->id() != id) return;  // from a presenter that is gone
+    switch (status) {
+        case kMotionReady:
+            // Not before a video is up: until then the window would cover the placeholder.
+            motion_stage_ = MotionStage::Ready;
+            activate_motion();
+            break;
+        case kMotionPrimed:
+        case kMotionUnprimed:  // no snapshot: the switch may show black for a moment
+            if (motion_stage_ != MotionStage::Priming) break;
+            if (!video_shown_) {
+                motion_->hide();
+                motion_stage_ = MotionStage::Ready;
+                break;
+            }
+            // The window already shows mpv's current picture, so raising it changes nothing on
+            // screen; mpv's own window goes away underneath when its output switches.
+            motion_->show();
+            player_->set_motion_output(true);
+            motion_stage_ = MotionStage::Active;
+            break;
+        default:  // setup failed or the device was lost: mpv's blending carries on
+            end_motion();
+            break;
+    }
+}
+
+bool AppWindow::subtitle_selected() const {
+    for (const auto& t : player_->tracks())
+        if (t.type == vp::TrackType::Subtitle && t.selected) return true;
+    return false;
+}
+
 void AppWindow::cycle_speed(int direction) {
     double current = player_->state().speed;
     int nearest = 0;
@@ -543,6 +686,7 @@ bool AppWindow::on_key(WPARAM vk, bool repeat) {
             if (fullscreen_) toggle_fullscreen();
             return true;
         case 'B': set_borderless(!borderless_); return true;
+        case 'I': set_smooth_motion(!settings_.smooth_motion); return true;
         case 'L':
             set_layout(settings_.layout == vp::ControlLayout::Floating ? vp::ControlLayout::Docked
                                                                        : vp::ControlLayout::Floating);
@@ -664,10 +808,19 @@ LRESULT AppWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_APP_RESUME_OFFER:
             offer_resume();
             return 0;
+        case WM_APP_MOTION:
+            on_motion_status(wp, lp);
+            return 0;
         case WM_TIMER:
             if (wp == kIdleTimer) {
+                if (disable_children_ticks_ > 0) {
+                    --disable_children_ticks_;
+                    disable_video_children();
+                }
                 update_overlay();
                 autosave_position();
+            } else if (wp == kMotionHandoverTimer) {
+                on_motion_handover_tick();
             }
             return 0;
 
@@ -841,10 +994,12 @@ LRESULT AppWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             ShowWindow(hwnd_, SW_HIDE);  // tearing mpv down takes a moment; do it out of sight
             save_state();
             KillTimer(hwnd_, kIdleTimer);
+            KillTimer(hwnd_, kMotionHandoverTimer);
             panel_.reset();
             resume_popup_.reset();
             docked_bar_.reset();
             placeholder_.reset();
+            motion_.reset();  // frees its render context while the player still exists
             if (player_) player_->set_wakeup(nullptr);
             player_.reset();
             DestroyWindow(hwnd_);
